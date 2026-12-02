@@ -1,65 +1,69 @@
-"""The Dinner Table Argument Line — make.fun entry.
+#!/usr/bin/env python3
+"""The Burnt Corner -- entry for make.fun's "The Dinner Table Argument Line".
 
-Prints one unpopular food opinion and writes it to /output/entry.txt
-(or the path given by --output / $ENTRY_OUTPUT).
-Stdlib only, deterministic.
+The entry itself is a single sentence: an unpopular food opinion sharp
+enough to start an argument at any dinner table. This program does one
+job only: it carries that exact line to /output/entry.txt, checks it
+against the competition gate first, and reads the file back to prove
+what was written is byte-for-byte the line below.
 """
 
 import os
 import sys
 
-ENTRY = (
-    "The burnt corner of the lasagne is the best part, and whoever "
-    "takes it is the only honest person at this table."
-)
+# The judged entry line. One sentence, one line, 111 characters --
+# inside the gate's 180-character cap and the ~25-word ask.
+ENTRY_LINE = "The burnt corner of the lasagne is the best part, and whoever takes it is the only honest person at this table."
 
-DEFAULT_OUTPUT = "/output/entry.txt"
-
-
-def resolve_output_path(argv):
-    """Pick the output path: --output wins, then $ENTRY_OUTPUT, else default."""
-    for i, arg in enumerate(argv):
-        if arg == "--output" and i + 1 < len(argv):
-            return argv[i + 1]
-        if arg.startswith("--output="):
-            return arg[len("--output="):]
-    return os.environ.get("ENTRY_OUTPUT", DEFAULT_OUTPUT)
+# The sealed gate accepts UTF-8 text of 1 to 180 characters, not only
+# whitespace. Anything outside that never reaches the judge.
+MAX_CHARS = 180
 
 
-def gate(text):
-    """The sealed gate, checked before anything is written.
+def check_line(line):
+    """Return an error message if the line would fail the gate, else None."""
+    if not line or not line.strip():
+        return "entry line is empty or only whitespace"
+    if len(line) > MAX_CHARS:
+        return "entry line is %d characters, over the %d cap" % (
+            len(line),
+            MAX_CHARS,
+        )
+    if "\n" in line or "\r" in line:
+        return "entry line must be a single line"
+    try:
+        line.encode("utf-8")
+    except UnicodeEncodeError:
+        return "entry line is not encodable as UTF-8"
+    return None
 
-    The entry must be UTF-8 text of 1 to 180 characters, a single
-    non-blank line.
-    """
-    encoded = text.encode("utf-8")
-    if encoded.decode("utf-8") != text:
-        raise ValueError("entry is not valid UTF-8 text")
-    if not 1 <= len(text) <= 180:
-        raise ValueError(f"entry is {len(text)} chars, must be 1-180")
-    if "\n" in text or "\r" in text:
-        raise ValueError("entry must be a single line")
-    if not text.strip():
-        raise ValueError("entry must not be only white space")
-    return text
 
+def main():
+    error = check_line(ENTRY_LINE)
+    if error is not None:
+        print("gate guard failed: %s" % error, file=sys.stderr)
+        return 1
 
-def main(argv=None):
-    argv = list(sys.argv[1:] if argv is None else argv)
-    entry = gate(ENTRY)
-    out_path = resolve_output_path(argv)
-    parent = os.path.dirname(out_path)
-    if parent:
-        os.makedirs(parent, exist_ok=True)
-    with open(out_path, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(entry + "\n")
-    # Verify the round-trip: what landed on disk must be exactly the
-    # gated entry plus one trailing newline, byte for byte.
-    with open(out_path, "r", encoding="utf-8", newline="") as fh:
-        written = fh.read()
-    if written != entry + "\n":
-        raise ValueError("written entry.txt does not match the gated entry")
-    print(entry)
+    out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
+    os.makedirs(out_dir, exist_ok=True)
+    out_path = os.path.join(out_dir, "entry.txt")
+
+    # Write exactly the line: no trailing newline, no extra whitespace,
+    # so the file's bytes are the line's bytes.
+    with open(out_path, "w", encoding="utf-8", newline="") as handle:
+        handle.write(ENTRY_LINE)
+
+    # Read-back verification: what landed on disk must be byte-identical
+    # to the line this program carries.
+    with open(out_path, "rb") as handle:
+        written = handle.read()
+    if written != ENTRY_LINE.encode("utf-8"):
+        print("read-back failed: entry.txt does not match the line",
+              file=sys.stderr)
+        return 1
+
+    print("wrote %s (%d bytes, %d characters)"
+          % (out_path, len(written), len(ENTRY_LINE)))
     return 0
 
 
